@@ -1,70 +1,72 @@
 # MCP Redmine
 
-Serveur MCP (Model Context Protocol) pour piloter une instance Redmine depuis
-Claude Desktop ou Claude CLI, via l'API REST de Redmine.
+*🇬🇧 English · [🇫🇷 Français](README.fr.md)*
 
-## Prérequis
+An MCP (Model Context Protocol) server to drive a Redmine instance from Claude
+Desktop or Claude CLI, via Redmine's REST API.
 
-- **Python 3.10+** (le code utilise la syntaxe d'union `X | None`).
-- Une instance Redmine avec l'**API REST activée**
-  (*Administration → Configuration → API*) et une **clé API**.
+## Requirements
 
-## Installation
+- **Python 3.10+** (the code uses the `X | None` union syntax).
+- A Redmine instance with the **REST API enabled**
+  (*Administration → Settings → API*) and an **API key**.
+
+## Install
 
 ```bash
-# 1. Cloner le projet
+# 1. Clone
 git clone https://github.com/NeveuGregor/mcp-redmineApi.git
 cd mcp-redmineApi
 
-# 2. Environnement virtuel
+# 2. Virtual environment
 python3 -m venv venv
-source venv/bin/activate          # Windows : venv\Scripts\activate
+source venv/bin/activate          # Windows: venv\Scripts\activate
 
-# 3. Dépendances
+# 3. Dependencies
 pip install -r requirements.txt
 
 # 4. Configuration
-cp .env.example .env              # puis éditez .env (URL + clé API)
+cp .env.example .env              # then edit .env (URL + API key)
 
-# 5. Smoke-test contre votre instance
+# 5. Smoke-test against your instance
 python3 test_connection.py
 ```
 
-### Clé API Redmine
+### Redmine API key
 
-*Mon compte → Clé d'accès API → Afficher*, puis collez-la dans `.env`
+*My account → API access key → Show*, then paste it into `.env`
 (`REDMINE_API_KEY=...`).
 
 ## Configuration
 
-### Variables d'environnement (`.env`)
+### Environment variables (`.env`)
 
-| Variable | Obligatoire | Description |
+| Variable | Required | Description |
 |---|---|---|
-| `REDMINE_URL` | ✅ | URL de base (doit commencer par `http://` ou `https://`) |
-| `REDMINE_API_KEY` | ✅ | Clé d'accès API |
-| `REDMINE_DEFAULT_PROJECT_ID` | — | Projet par défaut pour la création d'issues |
-| `REDMINE_TIMEOUT` | — | Timeout HTTP en secondes (défaut : 30) |
-| `DEBUG` | — | Logs de debug sur **stderr** (défaut : false) |
-| `REDMINE_UPLOAD_DIRS` | — | Répertoires autorisés pour l'upload (CSV). **Vide = upload désactivé** |
+| `REDMINE_URL` | ✅ | Base URL (must start with `http://` or `https://`) |
+| `REDMINE_API_KEY` | ✅ | API access key |
+| `REDMINE_DEFAULT_PROJECT_ID` | — | Default project for issue creation |
+| `REDMINE_TIMEOUT` | — | HTTP timeout in seconds (default: 30) |
+| `DEBUG` | — | Debug logs on **stderr** (default: false) |
+| `REDMINE_UPLOAD_DIRS` | — | Allowed upload directories (CSV). **Empty = upload disabled** |
 
-> ⚠️ **Sécurité upload** : `REDMINE_UPLOAD_DIRS` n'autorise que les répertoires
-> de confiance. Le serveur peut lire et téléverser tout fichier sous ces chemins.
-> Laissé vide, l'attachement de fichiers est refusé (comportement par défaut sûr).
+> ⚠️ **Upload security**: `REDMINE_UPLOAD_DIRS` only allows trusted directories.
+> The server can read and upload any file under those paths. Left empty, file
+> attachment is refused (safe default).
 
 ### Claude CLI (Claude Code)
 
 ```bash
-# Scope local (projet courant) ou user (tous vos projets)
-claude mcp add redmine --scope user python3 -m src.main --cwd /chemin/absolu/vers/redmine-mcp
+# Local scope (current project) or user (all your projects)
+claude mcp add redmine --scope user python3 -m src.main --cwd /absolute/path/to/redmine-mcp
 
-# Vérifier
+# Check
 claude mcp list
 ```
 
 ### Claude Desktop
 
-Dans `claude_desktop_config.json` :
+In `claude_desktop_config.json`:
 
 ```json
 {
@@ -72,95 +74,93 @@ Dans `claude_desktop_config.json` :
     "redmine": {
       "command": "python3",
       "args": ["-m", "src.main"],
-      "cwd": "/chemin/absolu/vers/redmine-mcp"
+      "cwd": "/absolute/path/to/redmine-mcp"
     }
   }
 }
 ```
 
-Emplacement du fichier : macOS `~/Library/Application Support/Claude/`,
+File location: macOS `~/Library/Application Support/Claude/`,
 Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`.
 
-> Note : le package Python s'appelle `src` ; le serveur se lance via
-> `python3 -m src.main` depuis la racine du projet (champ `cwd`).
+> Note: the Python package is named `src`; the server runs via
+> `python3 -m src.main` from the project root (the `cwd` field).
 
-## Outils disponibles (7)
+## Available tools (7)
 
 ### `create_issue(subject, description, ...)`
-Crée une demande. Paramètres : `subject`*, `description`*, `project_id`,
-`priority_id` (1=Basse … 5=Immédiate), `tracker_id`, `assigned_to_id`,
-`parent_issue_id`, `files` (chemins — nécessite `REDMINE_UPLOAD_DIRS`),
+Create an issue. Params: `subject`*, `description`*, `project_id`,
+`priority_id` (1=Low … 5=Immediate), `tracker_id`, `assigned_to_id`,
+`parent_issue_id`, `files` (paths — requires `REDMINE_UPLOAD_DIRS`),
 `estimated_hours`.
 
 ### `update_issue(issue_id, ...)`
-Met à jour une issue. Paramètres : `issue_id`*, `subject`, `description`,
+Update an issue. Params: `issue_id`*, `subject`, `description`,
 `status_id`, `priority_id`, `assigned_to_id`, `estimated_hours`, `notes`.
 
 ### `search_issues(...)`
-Recherche d'issues. Paramètres : `project_id`, `assigned_to_id`, `status_id`,
-`tracker_id`, `subject`, `limit` (défaut 25), `offset`.
+Search issues. Params: `project_id`, `assigned_to_id`, `status_id`,
+`tracker_id`, `subject`, `limit` (default 25), `offset`.
 
-> Par défaut Redmine ne renvoie que les issues **ouvertes**. Pour élargir,
-> passez `status_id` à `"open"`, `"closed"` ou `"*"` (toutes), ou un id de
-> statut précis. Le résultat indique « X affichées sur N au total » en cas de
-> troncature.
+> By default Redmine returns only **open** issues. To widen, pass `status_id`
+> as `"open"`, `"closed"`, `"*"` (all), or a specific status id. The result
+> reports "X shown out of N total" when truncated.
 
 ### `list_projects()`
-Liste tous les projets accessibles (pagination suivie automatiquement).
+List all accessible projects (pagination followed automatically).
 
 ### `list_users(limit=None)`
-Liste les utilisateurs (tous par défaut ; `limit` borne l'affichage).
+List users (all by default; `limit` bounds the output).
 
 ### `add_time_entry(hours, comments, ...)`
-Saisie de temps. Paramètres : `hours`*, `comments`*, `issue_id` **ou**
+Log time. Params: `hours`*, `comments`*, `issue_id` **or**
 `project_id`, `spent_on` (YYYY-MM-DD), `activity_id`.
 
 ### `get_metadata()`
-Trackers, statuts et utilisateurs (ids/noms) pour alimenter les autres outils.
+Trackers, statuses and users (ids/names) to feed the other tools.
 
-*\* = paramètre obligatoire*
+*\* = required parameter*
 
-## Développement & tests
+## Development & tests
 
-Les tests unitaires mockent l'API HTTP (`respx`) — aucune instance Redmine
-requise.
+Unit tests mock the HTTP API (`respx`) — no Redmine instance required.
 
 ```bash
-# Dépendances de dev
+# Dev dependencies
 pip install -r requirements-dev.txt
 
-# Lancer la suite
+# Run the suite
 python3 -m pytest
 
-# Smoke-test contre une vraie instance (lit .env)
+# Smoke-test against a real instance (reads .env)
 python3 test_connection.py
 
-# Vérifier la config
+# Check the config
 python3 -c "from src.config import config; print(config.redmine_url)"
 ```
 
-## Dépannage
+## Troubleshooting
 
-| Symptôme | Piste |
+| Symptom | Likely cause |
 |---|---|
-| `Accès refusé (403)` | Clé API invalide ou permissions Redmine insuffisantes |
-| `Ressource introuvable (404)` | Mauvais id d'issue/projet |
-| `Données invalides (422)` | Champ obligatoire manquant (le détail Redmine est remonté) |
-| `Erreur réseau` | URL injoignable / timeout — augmentez `REDMINE_TIMEOUT` |
-| `Upload désactivé` | Définissez `REDMINE_UPLOAD_DIRS` |
+| `Access denied (403)` | Invalid API key or insufficient Redmine permissions |
+| `Resource not found (404)` | Wrong issue/project id |
+| `Invalid data (422)` | Missing required field (Redmine's detail is surfaced) |
+| `Network error` | Unreachable URL / timeout — raise `REDMINE_TIMEOUT` |
+| `Upload disabled` | Set `REDMINE_UPLOAD_DIRS` |
 
-Mode debug (logs détaillés sur stderr) : `DEBUG=true python3 -m src.main`.
+Debug mode (verbose logs on stderr): `DEBUG=true python3 -m src.main`.
 
 ## Architecture
 
 ```
 src/
-  main.py            point d'entrée (def main)
-  server.py          enregistrement des outils + gestion d'erreurs centralisée
-  config.py          configuration (.env) validée par pydantic
+  main.py            entry point (def main)
+  server.py          tool registration + centralized error handling
+  config.py          configuration (.env) validated by pydantic
   errors.py          RedmineError (status_code, details)
-  models.py          modèles Pydantic des entités Redmine
-  redmine_client.py  client HTTP (httpx) + parsing
-  tools/             un module par outil
-tests/               suite pytest (mock respx)
+  models.py          Pydantic models for Redmine entities
+  redmine_client.py  HTTP client (httpx) + parsing
+  tools/             one module per tool
+tests/               pytest suite (respx mock)
 ```
