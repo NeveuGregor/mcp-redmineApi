@@ -2,6 +2,7 @@ import functools
 
 from mcp.server.fastmcp import FastMCP
 
+from .config import config
 from .errors import RedmineError
 from .tools.add_time_entry import add_time_entry
 from .tools.create_issue import create_issue
@@ -39,17 +40,23 @@ class RedmineMCPServer:
         update_issue,
         search_issues,
         list_projects,
-        list_users,
         add_time_entry,
         get_metadata,
     )
+    # Annuaire : enregistré seulement si REDMINE_EXPOSE_USERS est actif. Non
+    # enregistré, l'outil n'apparaît pas dans tools/list — le modèle ne peut
+    # pas l'appeler et n'a pas à se voir refuser quoi que ce soit.
+    _USER_TOOLS = (list_users,)
 
     def __init__(self):
         self.server = FastMCP("redmine-mcp")
         self.setup_tools()
 
     def setup_tools(self):
-        for fn in self._TOOLS:
+        tools = self._TOOLS
+        if config.redmine_expose_users:
+            tools += self._USER_TOOLS
+        for fn in tools:
             self.server.tool()(tool_handler(fn))
 
     def run(self):

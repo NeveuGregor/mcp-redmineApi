@@ -1,3 +1,4 @@
+from ..config import config
 from ..redmine_client import RedmineClient
 
 
@@ -10,7 +11,6 @@ async def get_issue(issue_id: int) -> str:
     """
     issue = await RedmineClient().get_issue(issue_id)
 
-    assigned = issue.assigned_to.name if issue.assigned_to else "Non assigné"
     lines = [
         f"## #{issue.id} : {issue.subject}\n",
         f"**Projet** : {issue.project.name}",
@@ -19,7 +19,11 @@ async def get_issue(issue_id: int) -> str:
         lines.append(f"**Tracker** : {issue.tracker.name}")
     lines.append(f"**Statut** : {issue.status.name}")
     lines.append(f"**Priorité** : {issue.priority.name}")
-    lines.append(f"**Assigné à** : {assigned}")
+    # En mode restreint la ligne disparaît : écrire « Non assigné » alors que
+    # l'information est seulement masquée induirait le modèle en erreur.
+    if config.redmine_expose_users:
+        assigned = issue.assigned_to.name if issue.assigned_to else "Non assigné"
+        lines.append(f"**Assigné à** : {assigned}")
     if issue.author:
         lines.append(f"**Auteur** : {issue.author.name or issue.author.id}")
     if issue.category:
@@ -64,6 +68,7 @@ async def get_issue(issue_id: int) -> str:
     if notes:
         lines.append("\n### Historique\n")
         for j in notes:
-            lines.append(f"**{j.user.name or j.user.id}** — {j.created_on:%Y-%m-%d %H:%M}\n{j.notes}\n")
+            signature = f"**{j.user.name or j.user.id}** — " if j.user else ""
+            lines.append(f"{signature}{j.created_on:%Y-%m-%d %H:%M}\n{j.notes}\n")
 
     return "\n".join(lines)

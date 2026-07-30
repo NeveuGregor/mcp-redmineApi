@@ -49,10 +49,32 @@ python3 test_connection.py
 | `REDMINE_TIMEOUT` | — | HTTP timeout in seconds (default: 30) |
 | `DEBUG` | — | Debug logs on **stderr** (default: false) |
 | `REDMINE_UPLOAD_DIRS` | — | Allowed upload directories (CSV). **Empty = upload disabled** |
+| `REDMINE_EXPOSE_USERS` | — | Expose Redmine identities (default: **false**) |
 
 > ⚠️ **Upload security**: `REDMINE_UPLOAD_DIRS` only allows trusted directories.
 > The server can read and upload any file under those paths. Left empty, file
 > attachment is refused (safe default).
+
+### Redmine identities (`REDMINE_EXPOSE_USERS`)
+
+The question is not "is this data sensitive" but **who you are sending it to**.
+With a sovereign local model, author and assignee are useful for diagnosis. With
+a remote model, they must not leave the machine.
+
+| | `false` (default) | `true` |
+|---|---|---|
+| `author` / `assigned_to` / note writer | stripped **before** parsing | exposed |
+| `list_users` tool | not registered (invisible to the model) | available |
+| Directory in `get_metadata` | absent, and never even requested from Redmine | included |
+| `assigned_to_id` on writes | **works** | works |
+
+Filtering happens in the client layer, not at render time: in restricted mode
+this data never transits through the process at all. Writes stay fully
+functional — the model can assign to user 42 without being told who 42 is.
+
+> Consequence: the exposed tool list varies by environment (7 or 8). In
+> restricted mode an "Assigned to" line **disappears** rather than showing
+> "Unassigned" — the information is masked, not absent.
 
 ### Claude CLI (Claude Code)
 
@@ -86,7 +108,7 @@ Windows `%APPDATA%\Claude\`, Linux `~/.config/Claude/`.
 > Note: the Python package is named `src`; the server runs via
 > `python3 -m src.main` from the project root (the `cwd` field).
 
-## Available tools (7)
+## Available tools (7, or 8 with `REDMINE_EXPOSE_USERS=true`)
 
 ### `create_issue(subject, description, ...)`
 Create an issue. Params: `subject`*, `description`*, `project_id`,
@@ -106,18 +128,27 @@ Search issues. Params: `project_id`, `assigned_to_id`, `status_id`,
 > as `"open"`, `"closed"`, `"*"` (all), or a specific status id. The result
 > reports "X shown out of N total" when truncated.
 
+### `get_issue(issue_id)`
+Full detail of an issue: description, metadata (progress, dates, target version),
+custom fields, attachments and note history.
+
 ### `list_projects()`
 List all accessible projects (pagination followed automatically).
 
-### `list_users(limit=None)`
-List users (all by default; `limit` bounds the output).
+### `list_users(name=None, limit=None)`
+List or search users (`name` filters server-side on login, first name, last
+name, email; `limit` bounds how many are fetched).
+
+> **Registered only if `REDMINE_EXPOSE_USERS=true`.** Otherwise the tool does
+> not appear in the MCP tool list.
 
 ### `add_time_entry(hours, comments, ...)`
 Log time. Params: `hours`*, `comments`*, `issue_id` **or**
 `project_id`, `spent_on` (YYYY-MM-DD), `activity_id`.
 
 ### `get_metadata()`
-Trackers, statuses and users (ids/names) to feed the other tools.
+Trackers and statuses (ids/names) to feed the other tools. The user directory is
+included only if `REDMINE_EXPOSE_USERS=true`.
 
 *\* = required parameter*
 
@@ -148,6 +179,8 @@ python3 -c "from src.config import config; print(config.redmine_url)"
 | `Invalid data (422)` | Missing required field (Redmine's detail is surfaced) |
 | `Network error` | Unreachable URL / timeout — raise `REDMINE_TIMEOUT` |
 | `Upload disabled` | Set `REDMINE_UPLOAD_DIRS` |
+| `User directory disabled` | Expected: set `REDMINE_EXPOSE_USERS=true` if the target LLM is sovereign |
+| No "Assigned to" line in responses | Expected in restricted mode — see `REDMINE_EXPOSE_USERS` |
 
 Debug mode (verbose logs on stderr): `DEBUG=true python3 -m src.main`.
 

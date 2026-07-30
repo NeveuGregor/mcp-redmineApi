@@ -47,6 +47,7 @@ Tools are organized in `src/tools/` with a consistent async pattern:
 - Each tool is a separate module (`list_projects.py`, `search_issues.py`, `get_issue.py`, `create_issue.py`, `update_issue.py`, `add_time_entry.py`, `get_metadata.py`, `list_users.py`)
 - Each tool is an `async def` returning a string; errors are raised as `RedmineError` (`src/errors.py`)
 - `src/server.py` registers every function in `_TOOLS` via the `tool_handler` decorator for MCP protocol compliance
+- `_USER_TOOLS` (`list_users`) is appended in `setup_tools()` only when `REDMINE_EXPOSE_USERS` is set — the decision is made at instantiation, not at import
 
 ### Configuration Management
 - **Environment variables** loaded from `.env` file
@@ -56,6 +57,7 @@ Tools are organized in `src/tools/` with a consistent async pattern:
 - **Optional settings**:
   - `REDMINE_DEFAULT_PROJECT_ID`: Default project for issue creation
   - `REDMINE_TIMEOUT`: HTTP request timeout (default: 30s)
+  - `REDMINE_EXPOSE_USERS`: Expose Redmine identities (default: `false`)
   - `DEBUG`: Enable verbose logging
 
 ## Redmine API Integration
@@ -71,10 +73,25 @@ Tools are organized in `src/tools/` with a consistent async pattern:
 4. **create_issue**: Creates issues with full parameter support (+ optional file attachments)
 5. **update_issue**: Updates an existing issue
 6. **add_time_entry**: Logs time on an issue or project
-7. **get_metadata**: Trackers, statuses, users
-8. **list_users**: Lists/searches users
+7. **get_metadata**: Trackers, statuses (+ users if `REDMINE_EXPOSE_USERS`)
+8. **list_users**: Lists/searches users — **registered only if `REDMINE_EXPOSE_USERS`**
 
 File uploads (via `attach_file`) are gated by the `REDMINE_UPLOAD_DIRS` allow-list.
+
+### Identity exposure (`REDMINE_EXPOSE_USERS`)
+
+Default `false`. When off, `_scrub()` in `redmine_client.py` recursively strips
+`author` / `assigned_to` / `user` from every response body **before** Pydantic
+parsing — including error bodies via `_extract_error_details`, which reach the
+model through `RedmineError.user_message()`. `search_users` raises
+`PermissionError` without issuing the request.
+The gate lives in the client layer, so identities never transit through the
+process — do not "fix" a missing assignee by re-adding it at the formatting layer.
+
+Write-side `assigned_to_id` is unaffected in both modes. In restricted mode a
+rendered "Assigned to" line is **omitted** rather than showing "Unassigned",
+which would be false. `RedmineJournal.user` and `RedmineTimeEntry.user` are
+`Optional` for this reason — any new model field carrying an identity must be too.
 
 ### Error Handling
 - Network timeouts configurable via `REDMINE_TIMEOUT`

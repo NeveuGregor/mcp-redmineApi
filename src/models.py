@@ -44,7 +44,8 @@ class RedmineJournal(BaseModel):
     id: int
     notes: Optional[str] = None
     created_on: datetime
-    user: RedmineUser
+    # None quand REDMINE_EXPOSE_USERS=false : le client retire la signature.
+    user: Optional[RedmineUser] = None
 
 
 class RedmineRef(BaseModel):
@@ -126,7 +127,8 @@ class RedmineTracker(BaseModel):
 class RedmineTimeEntry(BaseModel):
     id: int
     project: RedmineProject
-    user: RedmineUser
+    # None quand REDMINE_EXPOSE_USERS=false : le client retire l'identité.
+    user: Optional[RedmineUser] = None
     issue: Optional[Dict[str, Any]] = None
     hours: float
     comments: str

@@ -20,6 +20,9 @@ class RedmineConfig(BaseSettings):
     # NoDecode : empêche pydantic-settings de parser la variable d'env comme du
     # JSON ; notre validateur ci-dessous gère la chaîne séparée par des virgules.
     redmine_upload_dirs: Annotated[List[str], NoDecode] = []
+    # Expose les identités Redmine (auteur, assigné, rédacteur de note, annuaire).
+    # false par défaut : à n'activer que si le LLM cible est souverain (IA locale).
+    redmine_expose_users: bool = False
     debug: bool = False
 
     @field_validator("redmine_url")

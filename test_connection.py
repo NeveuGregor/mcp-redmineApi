@@ -22,6 +22,8 @@ def test_configuration() -> bool:
     print(f"  ✅ Timeout : {config.redmine_timeout}s")
     print(f"  ✅ Debug : {config.debug}")
     print(f"  ✅ Répertoires upload : {config.redmine_upload_dirs or '(aucun — upload désactivé)'}")
+    identites = "exposées" if config.redmine_expose_users else "masquées (REDMINE_EXPOSE_USERS=false)"
+    print(f"  ✅ Identités Redmine : {identites}")
     return bool(config.redmine_api_key)
 
 
@@ -33,12 +35,16 @@ async def test_endpoints(client: RedmineClient) -> bool:
     print("  ✅ Connexion API réussie")
 
     print("\n🛠️  Test des endpoints...")
-    for label, coro in (
+    endpoints = [
         ("Projets", client.get_projects()),
-        ("Utilisateurs", client.get_users()),
         ("Trackers", client.get_trackers()),
         ("Statuts", client.get_statuses()),
-    ):
+    ]
+    # L'annuaire lève PermissionError en mode restreint : ne pas l'appeler.
+    if config.redmine_expose_users:
+        endpoints.append(("Utilisateurs", client.get_users()))
+
+    for label, coro in endpoints:
         try:
             items = await coro
             print(f"  ✅ {label} : {len(items)} trouvé(s)")

@@ -47,3 +47,19 @@ def projects_payload():
         "offset": 0,
         "limit": 100,
     }
+
+
+@pytest.fixture(autouse=True)
+def restrict_users(monkeypatch):
+    """Épingle le mode restreint : les tests ne dépendent pas du .env local."""
+    monkeypatch.setattr(config, "redmine_expose_users", False)
+
+
+@pytest.fixture
+def expose_users(restrict_users, monkeypatch):
+    """Bascule en mode identités exposées (cible : IA locale souveraine).
+
+    Dépend de restrict_users pour garantir l'ordre : cette bascule doit être
+    appliquée après l'épinglage autouse, pas avant.
+    """
+    monkeypatch.setattr(config, "redmine_expose_users", True)

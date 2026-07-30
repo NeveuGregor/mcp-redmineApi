@@ -81,7 +81,10 @@ class RedmineClient:
                 response.raise_for_status()
                 if response.status_code == 204 or not response.content:
                     return {}
-                return response.json()
+                body = response.json()
+                # Config lue à l'appel, pas dans __init__ : le client est un
+                # singleton, une lecture par requête reste pilotable en test.
+                return body if config.redmine_expose_users else _scrub(body)
             except httpx.HTTPStatusError as e:
                 status = e.response.status_code
                 if can_retry and status in _RETRYABLE_STATUS and attempt < self.max_retries:
@@ -112,14 +115,22 @@ class RedmineClient:
 
     @staticmethod
     def _extract_error_details(response: httpx.Response) -> Optional[Any]:
-        """Récupère le corps d'erreur Redmine (clé `errors` sur un 422, sinon texte)."""
+        """Récupère le corps d'erreur Redmine (clé `errors` sur un 422, sinon texte).
+
+        Scrubé comme les réponses en succès : un corps d'erreur remonte jusqu'au
+        modèle via RedmineError.user_message(), l'invariant doit y tenir aussi.
+        """
         try:
             body = response.json()
         except ValueError:
             return response.text or None
         if isinstance(body, dict) and "errors" in body:
-            return body["errors"]
-        return body or None
+            details = body["errors"]
+        else:
+            details = body or None
+        if details is None or config.redmine_expose_users:
+            return details
+        return _scrub(details)
 
     async def _get_paginated(
         self, endpoint: str, key: str, params: Optional[Dict[str, Any]] = None
@@ -277,7 +288,15 @@ class RedmineClient:
         `name` filtre côté Redmine (login, prénom, nom, email). `limit` borne le
         nombre rapatrié et arrête la pagination au plus tôt — on ne télécharge
         pas tout l'annuaire pour n'en afficher qu'une poignée.
+
+        Sur `/users.json` le payload entier est une donnée personnelle : le scrub
+        par clé de `_make_request` n'y peut rien, la garde est donc ici.
         """
+        if not config.redmine_expose_users:
+            raise PermissionError(
+                "Annuaire utilisateurs désactivé (REDMINE_EXPOSE_USERS=false)"
+            )
+
         base: Dict[str, Any] = {}
         if name:
             base["name"] = name
@@ -376,3 +395,22 @@ class RedmineClient:
         await self.client.aclose()
         RedmineClient._instance = None
         self._initialized = False
+
+
+# Clés portant une identité dans les réponses Redmine : auteur d'une issue,
+# assigné, rédacteur d'une note de journal, auteur d'une saisie de temps.
+_PII_KEYS = frozenset({"author", "assigned_to", "user"})
+
+
+def _scrub(node: Any) -> Any:
+    """Retire récursivement les identités d'un corps de réponse Redmine.
+
+    Appliqué en amont du parsing Pydantic : quand REDMINE_EXPOSE_USERS est à
+    false, ces données ne doivent pas transiter dans le process, pas seulement
+    ne pas s'afficher.
+    """
+    if isinstance(node, dict):
+        return {k: _scrub(v) for k, v in node.items() if k not in _PII_KEYS}
+    if isinstance(node, list):
+        return [_scrub(item) for item in node]
+    return node

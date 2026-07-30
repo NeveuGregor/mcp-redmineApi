@@ -1,3 +1,4 @@
+from ..config import config
 from ..models import IssueSearchRequest
 from ..redmine_client import RedmineClient
 
@@ -44,7 +45,11 @@ async def search_issues(
 
     lines = []
     for issue in issues:
-        assigned = f" - {issue.assigned_to.name}" if issue.assigned_to else " - Non assigné"
+        # Mode restreint : segment omis plutôt que « Non assigné » trompeur.
+        if config.redmine_expose_users:
+            assigned = f" - {issue.assigned_to.name}" if issue.assigned_to else " - Non assigné"
+        else:
+            assigned = ""
         lines.append(
             f"**#{issue.id}** : {issue.subject}\n"
             f"{issue.status.name} - {issue.priority.name}{assigned}\n"

@@ -5,10 +5,13 @@ import respx
 from src.errors import RedmineError
 from src.redmine_client import RedmineClient
 from src.server import RedmineMCPServer, tool_handler
+from src.tools.add_time_entry import add_time_entry
 from src.tools.create_issue import create_issue
 from src.tools.get_issue import get_issue
+from src.tools.get_metadata import get_metadata
 from src.tools.list_users import list_users
 from src.tools.search_issues import search_issues
+from src.tools.update_issue import update_issue
 from tests.conftest import BASE, make_issue
 
 
@@ -56,6 +59,8 @@ async def test_get_issue_shows_details_and_attachments():
     assert "v2.0" in out
     assert "trace.log" in out
     assert "Reproduit en prod" in out
+    # mode restreint (défaut) : la note reste, la signature tombe
+    assert "Alice" not in out
 
 
 @respx.mock
@@ -102,7 +107,7 @@ async def test_search_shows_truncation_note():
 
 
 @respx.mock
-async def test_list_users_caps_display():
+async def test_list_users_caps_display(expose_users):
     # Redmine respecte limit : 3 renvoyés, total_count global = 10.
     users = [{"id": i, "name": f"U{i}"} for i in range(3)]
     respx.get(f"{BASE}/users.json").mock(
@@ -116,7 +121,7 @@ async def test_list_users_caps_display():
 
 
 @respx.mock
-async def test_list_users_passes_name_filter():
+async def test_list_users_passes_name_filter(expose_users):
     route = respx.get(f"{BASE}/users.json").mock(
         return_value=httpx.Response(200, json={"users": [{"id": 1, "name": "Alice"}], "total_count": 1})
     )
@@ -242,3 +247,157 @@ async def test_attach_prefix_bypass_blocked(monkeypatch):
     monkeypatch.setattr(client_config, "redmine_upload_dirs", ["/tmp/allow"])
     with pytest.raises(PermissionError):
         await RedmineClient().attach_file(1, "/tmp/allow-evil/secret.txt")
+
+
+# --- Exposition des identités : rendu des outils -----------------------------
+
+@respx.mock
+async def test_get_issue_omits_assignee_when_restricted():
+    """Ni le nom, ni un « Non assigné » qui ferait croire à une issue libre."""
+    respx.get(f"{BASE}/issues/7.json").mock(
+        return_value=httpx.Response(200, json={"issue": make_issue(7)})
+    )
+
+    out = await get_issue(7)
+
+    assert "Assigné à" not in out
+    assert "Non assigné" not in out
+    assert "Alice" not in out
+
+
+@respx.mock
+async def test_get_issue_shows_assignee_when_exposed(expose_users):
+    respx.get(f"{BASE}/issues/7.json").mock(
+        return_value=httpx.Response(200, json={"issue": make_issue(7)})
+    )
+
+    out = await get_issue(7)
+
+    assert "**Assigné à** : Alice" in out
+
+
+@respx.mock
+async def test_get_issue_says_unassigned_only_when_exposed(expose_users):
+    """« Non assigné » reste légitime : l'issue l'est réellement."""
+    respx.get(f"{BASE}/issues/7.json").mock(
+        return_value=httpx.Response(
+            200, json={"issue": make_issue(7, assigned=False)}
+        )
+    )
+
+    out = await get_issue(7)
+
+    assert "Non assigné" in out
+
+
+@respx.mock
+async def test_search_issues_omits_assignee_when_restricted():
+    respx.get(f"{BASE}/issues.json").mock(
+        return_value=httpx.Response(
+            200, json={"issues": [make_issue(1)], "total_count": 1}
+        )
+    )
+
+    out = await search_issues()
+
+    assert "Alice" not in out
+    assert "Non assigné" not in out
+
+
+@respx.mock
+async def test_update_issue_omits_assignee_when_restricted():
+    """assigned_to_id reste utilisable en écriture même sans lecture d'identité."""
+    respx.put(f"{BASE}/issues/7.json").mock(return_value=httpx.Response(204))
+    respx.get(f"{BASE}/issues/7.json").mock(
+        return_value=httpx.Response(200, json={"issue": make_issue(7)})
+    )
+
+    out = await update_issue(7, assigned_to_id=5, notes="ok")
+
+    assert "mise à jour" in out
+    assert "Assigné à" not in out
+    assert "Alice" not in out
+
+
+@respx.mock
+async def test_add_time_entry_survives_scrub():
+    """Régression : entry.user.name plantait sur un user scrubé."""
+    respx.post(f"{BASE}/time_entries.json").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "time_entry": {
+                    "id": 1,
+                    "project": {"id": 10, "name": "Projet test"},
+                    "user": {"id": 5, "name": "Alice"},
+                    "hours": 2.5,
+                    "comments": "Analyse",
+                    "spent_on": "2026-01-05",
+                    "created_on": "2026-01-05T10:00:00Z",
+                    "updated_on": "2026-01-05T10:00:00Z",
+                }
+            },
+        )
+    )
+
+    out = await add_time_entry(hours=2.5, comments="Analyse", issue_id=12)
+
+    assert "2.5h" in out
+    assert "Utilisateur" not in out
+    assert "Alice" not in out
+
+
+def _metadata_routes():
+    respx.get(f"{BASE}/trackers.json").mock(
+        return_value=httpx.Response(200, json={"trackers": [{"id": 1, "name": "Anomalie"}]})
+    )
+    respx.get(f"{BASE}/issue_statuses.json").mock(
+        return_value=httpx.Response(
+            200, json={"issue_statuses": [{"id": 1, "name": "Nouveau"}]}
+        )
+    )
+    return respx.get(f"{BASE}/users.json").mock(
+        return_value=httpx.Response(
+            200, json={"users": [{"id": 5, "name": "Alice"}], "total_count": 1}
+        )
+    )
+
+
+@respx.mock
+async def test_get_metadata_omits_directory_when_restricted():
+    users_route = _metadata_routes()
+
+    out = await get_metadata()
+
+    assert "Anomalie" in out and "Nouveau" in out
+    assert "Utilisateurs" not in out
+    # l'annuaire n'est même pas demandé à Redmine
+    assert not users_route.called
+
+
+@respx.mock
+async def test_get_metadata_includes_directory_when_exposed(expose_users):
+    _metadata_routes()
+
+    out = await get_metadata()
+
+    assert "Utilisateurs" in out
+    assert "Alice" in out
+
+
+# --- Exposition des identités : enregistrement des outils --------------------
+
+async def test_list_users_not_registered_when_restricted():
+    tools = await RedmineMCPServer().server.list_tools()
+
+    names = {t.name for t in tools}
+    assert "list_users" not in names
+    assert len(tools) == 7
+
+
+async def test_list_users_registered_when_exposed(expose_users):
+    tools = await RedmineMCPServer().server.list_tools()
+
+    names = {t.name for t in tools}
+    assert "list_users" in names
+    assert len(tools) == 8
